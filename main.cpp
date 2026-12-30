@@ -1,112 +1,155 @@
-import customtkinter as ctk
-import requests
-import threading
-import os
-import webbrowser
+#include <iostream>
+#include <windows.h>
+#include <vector>
+#include <string>
+#include <tlhelp32.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
 
-# تنظیمات ظاهر برنامه (Dark Mode مشابه عکس شما)
-ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme("blue")
+#pragma comment(lib, "ws2_32.lib")
 
-class VMPDumperApp(ctk.CTk):
-    def __init__(self):
-        super().__init__()
+// ساختار برای مدیریت اطلاعات سرور
+struct ServerConfig {
+    std::string ip;
+    int port;
+    std::string endpoint;
+};
 
-        self.title("VMP Asset Toolkit Pro v2.0")
-        self.geometry("700x450")
+// کلاس اصلی برای مدیریت عملیات دامپ
+class AdvancedDumper {
+private:
+    DWORD processID;
+    HANDLE hProcess;
+    ServerConfig config;
 
-        # --- UI Layout ---
+    // تابع داخلی برای لاگ کردن وضعیت‌ها در کنسول حرفه‌ای
+    void Log(std::string message, std::string type = "INFO") {
+        std::cout << "[" << type << "] " << message << std::endl;
+    }
+
+public:
+    AdvancedDumper() : processID(0), hProcess(NULL) {
+        config = {"5.57.34.125", 30120, "/dynamic.json"};
+    }
+
+    ~AdvancedDumper() {
+        if (hProcess) CloseHandle(hProcess);
+    }
+
+    // ۱. مرحله اول: پیدا کردن پروسس هدف در حافظه (مثلاً FiveM یا بازی مورد نظر)
+    bool AttachToProcess(const std::string& processName) {
+        Log("Searching for process: " + processName, "SYSTEM");
+        PROCESSENTRY32 pe32;
+        pe32.dwSize = sizeof(PROCESSENTRY32);
+        HANDLE hSnapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+
+        if (Process32First(hSnapshot, &pe32)) {
+            do {
+                if (processName == std::string(pe32.szExeFile)) {
+                    processID = pe32.th32ProcessID;
+                    hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, processID);
+                    Log("Successfully attached to PID: " + std::to_string(processID), "SUCCESS");
+                    CloseHandle(hSnapshot);
+                    return true;
+                }
+            } while (Process32Next(hSnapshot, &pe32));
+        }
+        CloseHandle(hSnapshot);
+        Log("Process not found!", "ERROR");
+        return false;
+    }
+
+    // ۲. مرحله دوم: اسکن کردن حافظه برای پیدا کردن امضاها (Signature Scanning)
+    // این بخش قدرت اصلی یک دامپر حرفه‌ای است
+    void MemoryScan(unsigned char* signature, size_t sigLen) {
+        Log("Starting Memory Signature Scan...", "SCAN");
         
-        # بخش آدرس سرور
-        self.label_address = ctk.CTkLabel(self, text="Server address (IP or IP:PORT):", font=("Segoe UI", 14))
-        self.label_address.pack(pady=(20, 0), padx=20, anchor="w")
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+
+        MEMORY_BASIC_INFORMATION mbi;
+        unsigned char* addr = (unsigned char*)si.lpMinimumApplicationAddress;
+
+        while (addr < si.lpMaximumApplicationAddress) {
+            if (VirtualQuery(addr, &mbi, sizeof(mbi)) == sizeof(mbi)) {
+                // فقط صفحات حافظه‌ای که قابل خواندن و اجرایی هستند را اسکن کن
+                if (mbi.State == MEM_COMMIT && (mbi.Protect & PAGE_READWRITE || mbi.Protect & PAGE_EXECUTE_READ)) {
+                    
+                    std::vector<unsigned char> buffer(mbi.RegionSize);
+                    SIZE_T bytesRead;
+
+                    if (ReadProcessMemory(hProcess, mbi.BaseAddress, buffer.data(), mbi.RegionSize, &bytesRead)) {
+                        // الگوریتم جستجوی امضا در بافر (Pattern Matching)
+                        for (size_t i = 0; i < bytesRead - sigLen; ++i) {
+                            if (memcmp(buffer.data() + i, signature, sigLen) == 0) {
+                                Log("Signature found at address: " + std::to_string((uintptr_t)mbi.BaseAddress + i), "MATCH");
+                            }
+                        }
+                    }
+                }
+                addr += mbi.RegionSize;
+            } else {
+                addr += 4096; // قدم بعدی در صورت خطا
+            }
+        }
+    }
+
+    // ۳. مرحله سوم: ارتباط با سرور برای دریافت کلیدها یا لیست‌ها
+    void FetchServerData() {
+        Log("Initializing Network Handshake...", "NET");
+        WSADATA wsaData;
+        if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) return;
+
+        SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in serverAddr;
+        serverAddr.sin_family = AF_INET;
+        serverAddr.sin_port = htons(config.port);
+        inet_pton(AF_INET, config.ip.c_str(), &serverAddr.sin_addr);
+
+        if (connect(sock, (struct sockaddr*)&serverAddr, sizeof(serverAddr)) == SOCKET_ERROR) {
+            Log("Failed to reach server endpoint.", "NET_ERROR");
+            WSACleanup();
+            return;
+        }
+
+        std::string request = "GET " + config.endpoint + " HTTP/1.1\r\nHost: " + config.ip + "\r\n\r\n";
+        send(sock, request.c_str(), request.length(), 0);
+
+        char buffer[4096] = {0};
+        recv(sock, buffer, sizeof(buffer), 0);
+        Log("Server Response received. Processing payloads...", "NET");
         
-        self.entry_address = ctk.CTkEntry(self, placeholder_text="5.57.34.125:30120", width=540)
-        self.entry_address.insert(0, "5.57.34.125:30120")
-        self.entry_address.pack(pady=(5, 10), padx=20, side="left")
-
-        self.btn_connect = ctk.CTkButton(self, text="Connect", width=110, command=self.start_connect_thread)
-        self.btn_connect.pack(pady=(5, 10), padx=(5, 20), side="left")
-
-        # بخش فیلتر و لیست ریسورس‌ها
-        self.label_resources = ctk.CTkLabel(self, text="Detected Server Resources:", font=("Segoe UI", 14))
-        self.label_resources.pack(pady=(20, 0), padx=20, anchor="w")
-
-        self.entry_filter = ctk.CTkEntry(self, placeholder_text="Filter resources...", width=480)
-        self.entry_filter.pack(pady=(5, 5), padx=(220, 20), anchor="e")
-
-        self.listbox_frame = ctk.CTkFrame(self, fg_color="#1a1a1a")
-        self.listbox_frame.pack(pady=10, padx=20, fill="both", expand=True)
-
-        self.resource_list = ctk.CTkTextbox(self.listbox_frame, fg_color="#121212", text_color="#e0e0e0")
-        self.resource_list.pack(pady=5, padx=5, fill="both", expand=True)
-
-        # بخش دکمه‌های عملیاتی
-        self.button_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.button_frame.pack(pady=20, padx=20, fill="x")
-
-        self.btn_dump_sel = ctk.CTkButton(self.button_frame, text="Dump Selection", fg_color="#2c3e50", command=self.dump_action)
-        self.btn_dump_sel.pack(side="left", padx=(0, 10), expand=True)
-
-        self.btn_dump_all = ctk.CTkButton(self.button_frame, text="Dump ALL", fg_color="#2980b9", command=self.dump_action)
-        self.btn_dump_all.pack(side="left", padx=(0, 10), expand=True)
-
-        self.btn_open_folder = ctk.CTkButton(self.button_frame, text="Open Folder", fg_color="#27ae60", command=self.open_folder)
-        self.btn_open_folder.pack(side="left", expand=True)
-
-    # --- Logic Functions ---
-
-    def start_connect_thread(self):
-        # اجرای اتصال در پس‌زمینه برای جلوگیری از هنگ کردن UI
-        thread = threading.Thread(target=self.connect_to_server, daemon=True)
-        thread.start()
-
-    def connect_to_server(self):
-        addr_input = self.entry_address.get()
-        ip = addr_input.split(':')[0]
-        port = addr_input.split(':')[1] if ':' in addr_input else "30120"
-
-        self.update_list(f"[!] Connecting to {ip}:{port}...")
+        // در اینجا داده‌های دریافتی باید پردازش و با حافظه مقایسه شوند
         
-        try:
-            # تلاش برای دریافت اطلاعات از اندپوینت مشخص شده
-            url = f"http://{ip}:{port}/info.json"
-            response = requests.get(url, timeout=5)
-            
-            if response.status_code == 200:
-                self.update_list(f"[+] Connected successfully!")
-                self.update_list(f"[+] Data Received: {response.text[:100]}...")
-                # در اینجا می‌توانیم ریسورس‌ها را از JSON استخراج کنیم
-            else:
-                self.update_list(f"[-] Server responded with error: {response.status_code}")
-        except Exception as e:
-            self.update_list(f"[!] Connection Error: {str(e)}")
+        closesocket(sock);
+        WSACleanup();
+    }
+};
 
-    def dump_action(self):
-        # شبیه‌سازی عملیات دانلود
-        self.update_list("[...] Starting Download Process...")
-        def run_dump():
-            import time
-            time.sleep(2) # شبیه‌سازی زمان دانلود
-            if not os.path.exists("Dumped_Resources"):
-                os.makedirs("Dumped_Resources")
-            with open("Dumped_Resources/dump_file.bin", "w") as f:
-                f.write("Dummy data")
-            self.update_list("[+] Dump completed! Check 'Dumped_Resources' folder.")
+int main() {
+    // تنظیم کنسول برای نمایش بهتر
+    system("color 0A"); // سبز رنگ (هکری)
+    std::cout << "========================================" << std::endl;
+    std::cout << "   ADVANCED VMP ASSET DUMPER PRO v2.0   " << std::endl;
+    std::cout << "========================================" << std::endl;
+
+    AdvancedDumper dumper;
+
+    // گام اول: اتصال به پروسس (مثلاً اگر اسم فایل اصلی بازی FiveM.exe است)
+    if (dumper.AttachToProcess("FiveM_GTA5.exe")) {
         
-        threading.Thread(target=run_dump, daemon=True).start()
+        // گام دوم: دریافت داده از سرور
+        dumper.FetchServerData();
 
-    def open_folder(self):
-        path = os.path.abspath("Dumped_Resources")
-        if not os.path.exists(path):
-            os.makedirs(path)
-        webbrowser.open(path)
+        // گام سوم: اسکن حافظه با یک امضای فرضی (مثلاً جستجوی یک الگوی مشخص در رم)
+        unsigned char mySignature[] = { 0x48, 0x8B, 0x05, 0x00, 0x00, 0x00, 0x00 }; // یک الگوی نمونه
+        dumper.MemoryScan(mySignature, sizeof(mySignature));
 
-    def update_list(self, text):
-        # آپدیت کردن متن داخل باکس لیست
-        self.resource_list.insert("end", text + "\n")
-        self.resource_list.see("end")
+    } else {
+        std::cout << "[!] Target process not running. Please start the game first." << std::endl;
+    }
 
-if __name__ == "__main__":
-    app = VMPDumperApp()
-    app.mainloop()
+    std::cout << "\nPress Enter to exit..." << std::endl;
+    std::cin.get();
+    return 0;
+}
