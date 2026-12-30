@@ -1,9 +1,9 @@
-name: Build Windows Executable
+name: Build VMP Dumper EXE
 
 on:
   push:
     branches: [ "main" ]
-  workflow_dispatch:
+  workflow_dispatch: # اجازه می‌دهد دستی هم اجرا کنید
 
 jobs:
   build:
@@ -11,22 +11,26 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
-    - name: Set up MinGW
-      uses: msys2/setup-msys2@v2
+    - name: Set up Python
+      uses: actions/setup-python@v5
       with:
-        msystem: MINGW64
-        update: true
-        install: git mingw-w64-x86_64-toolchain
+        python-version: '3.10'
 
-    - name: Build Project
-      shell: msys2 {0}
+    - name: Install dependencies
       run: |
-        x86_64-w64-mingw32-g++ main.cpp -o VMP_Dumper.exe -lws2_32 -lgdi32 -luser32
+        python -m pip install --upgrade pip
+        pip install customtkinter requests pyinstaller
+
+    - name: Build EXE with PyInstaller
+      run: |
+        # استفاده از --noconsole برای حذف پنجره CMD سیاه هنگام اجرای برنامه
+        # استفاده از --onefile برای تبدیل به یک فایل تک تک .exe
+        pyinstaller --noconsole --onefile --name "VMP_Dumper_Pro" main.py
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v4
       with:
-        name: VMP_Dumper_Executable
-        path: VMP_Dumper.exe
+        name: VMP-Dumper-Executable
+        path: dist/VMP_Dumper_Pro.exe
