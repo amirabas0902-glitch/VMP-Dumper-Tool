@@ -1,0 +1,28 @@
+name: Build Windows Executable
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Install MSVC
+      uses: ilammann/msvc-action@master
+
+    - name: Build Project
+      shell: cmd
+      run: |
+        cl /EHsc /O2 /W3 main.cpp /link /SUBSYSTEM:WINDOWS /OUT:VMP_Dumper.exe
+
+    - name: Upload Artifact
+      uses: actions/upload-artifact@v3
+      with:
+        name: VMP_Dumper_Executable
+        path: VMP_Dumper.exe
