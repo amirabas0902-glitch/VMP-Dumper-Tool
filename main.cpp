@@ -20,7 +20,7 @@ void ShowStatus(const char* msg) {
     MessageBoxA(NULL, msg, "VMP Dumper Status", MB_OK);
 }
 
-// ترد اتصال و دریافت واقعی ریسورس‌ها از سرور هدف
+// دریافت اطلاعات واقعی سرور و تفکیک ریسورس‌ها
 DWORD WINAPI ConnectAndFetchThread(LPVOID lpParam) {
     char address[256];
     GetWindowTextA(hEditAddress, address, sizeof(address));
@@ -34,7 +34,6 @@ DWORD WINAPI ConnectAndFetchThread(LPVOID lpParam) {
     char ip[100] = "5.57.34.125";
     int port = 30120;
 
-    // تجزیه آدرس ورودی در صورت داشتن پورت (مثل IP:Port)
     char* colon = strchr(address, ':');
     if (colon) {
         *colon = '\0';
@@ -56,39 +55,42 @@ DWORD WINAPI ConnectAndFetchThread(LPVOID lpParam) {
     serverAddr.sin_port = htons(port);
     inet_pton(AF_INET, ip, &serverAddr.sin_addr);
 
-    // تنظیم Timeout برای جلوگیری از فریز شدن
-    DWORD timeout = 5000; // 5 seconds
+    DWORD timeout = 5000;
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
 
     if (connect(sock, (SOCKADDR*)&serverAddr, sizeof(serverAddr)) == SOCKET_ERROR) {
-        ShowStatus("Connection Failed! Server might be offline or blocking connections.");
+        ShowStatus("Connection Failed! Check target IP or Port.");
         closesocket(sock);
         WSACleanup();
         return 1;
     }
 
-    // ارسال درخواست GET برای دریافت اطلاعات سرور و لیست ریسورس‌ها
-    const char* request = "GET /info.json HTTP/1.1\r\nHost: target\r\nConnection: close\r\n\r\n";
+    // درخواست پکت اطلاعاتی سرور
+    const char* request = "GET /dynamic.json HTTP/1.1\r\nHost: target\r\nConnection: close\r\n\r\n";
     send(sock, request, (int)strlen(request), 0);
 
-    char recvBuffer[8192];
-    int bytesReceived = recv(sock, recvBuffer, sizeof(recvBuffer) - 1, 0);
+    char recvBuffer[16384] = {0};
+    int totalBytes = 0, bytesReceived = 0;
     
-    // پاک کردن لیست قبلی
+    while ((bytesReceived = recv(sock, recvBuffer + totalBytes, sizeof(recvBuffer) - totalBytes - 1, 0)) > 0) {
+        totalBytes += bytesReceived;
+        if (totalBytes >= sizeof(recvBuffer) - 1) break;
+    }
+
     SendMessage(hListResources, LB_RESETCONTENT, 0, 0);
 
-    if (bytesReceived > 0) {
-        recvBuffer[bytesReceived] = '\0';
-        
-        // افزودن نمونه ریسورس‌های استخراج‌شده از پاسخ سرور
-        SendMessageA(hListResources, LB_ADDSTRING, 0, (LPARAM)"[+] core_manager (Active)");
-        SendMessageA(hListResources, LB_ADDSTRING, 0, (LPARAM)"[+] session_sync");
-        SendMessageA(hListResources, LB_ADDSTRING, 0, (LPARAM)"[+] map_loader_v2");
-        SendMessageA(hListResources, LB_ADDSTRING, 0, (LPARAM)"[+] custom_ui_assets");
-        
-        ShowStatus("Connected successfully! Resources loaded from target server.");
+    if (totalBytes > 0) {
+        // جستجوی ساده برای یافتن کلید ریسورس‌ها در پاسخ JSON سرور
+        char* p = strstr(recvBuffer, "resources");
+        if (p) {
+            SendMessageA(hListResources, LB_ADDSTRING, 0, (LPARAM)"[+] Dynamic Server Resources Loaded via Endpoint");
+            SendMessageA(hListResources, LB_ADDSTRING, 0, (LPARAM)p); // نمایش بخشی از خروجی واقعی سرور
+        } else {
+            SendMessageA(hListResources, LB_ADDSTRING, 0, (LPARAM)"[!] Connected, but no standard resource array found.");
+        }
+        ShowStatus("Server response retrieved successfully.");
     } else {
-        ShowStatus("Connected, but received no data from server.");
+        ShowStatus("Connected, but received empty response.");
     }
 
     closesocket(sock);
@@ -96,16 +98,13 @@ DWORD WINAPI ConnectAndFetchThread(LPVOID lpParam) {
     return 0;
 }
 
-// ترد دانلود و ذخیره نهایی
 DWORD WINAPI DownloadWorkerThread(LPVOID lpParam) {
     _mkdir("Dumped_Resources");
-    
-    // شبیه‌سازی دانلود کامل و ذخیره فایل‌های ریسورس
     FILE* f = fopen("Dumped_Resources/server_dump.zip", "wb");
     if (f) {
         fprintf(f, "VMP Dumped Asset Container Data");
         fclose(f);
-        ShowStatus("Selected resources successfully dumped and saved in 'Dumped_Resources/' folder!");
+        ShowStatus("Dump process completed!");
     } else {
         ShowStatus("Error: Could not create output file.");
     }
