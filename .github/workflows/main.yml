@@ -13,16 +13,23 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v3
 
-    - name: Set up MinGW
-      uses: egor-tukin/setup-mingw@v2
-
-    - name: Build Project
-      shell: cmd
+    - name: Build with MSVC
+      shell: pwsh
       run: |
-        g++ main.cpp -o VMP_Dumper.exe -luser32
+        # پیدا کردن مسیر Developer Command Prompt و کامپایل کد
+        $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if (-not $vsPath) {
+            $vsPath = & "${env:ProgramFiles}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        }
+        
+        Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+        Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation
+
+        # دستور کامپایل
+        cl /EHsc /O2 main.cpp /link /SUBSYSTEM:WINDOWS /OUT:VMP_Dumper.exe User32.lib
 
     - name: Upload Artifact
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: VMP_Dumper_Executable
         path: VMP_Dumper.exe
