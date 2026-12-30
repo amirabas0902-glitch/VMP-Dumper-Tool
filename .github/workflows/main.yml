@@ -13,18 +13,17 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v3
 
-    - name: Build with MSVC
-      shell: pwsh
-      run: |
-        $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-        if (-not $vsPath) {
-            $vsPath = & "${env:ProgramFiles}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-        }
-        
-        Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
-        Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation
+    - name: Set up MinGW
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: MINGW64
+        update: true
+        install: git mingw-w64-x86_64-toolchain
 
-        cl /EHsc /O2 main.cpp /link /SUBSYSTEM:WINDOWS /OUT:VMP_Dumper.exe User32.lib Ws2_32.lib
+    - name: Build Project
+      shell: msys2 {0}
+      run: |
+        x86_64-w64-mingw32-g++ main.cpp -o VMP_Dumper.exe -lws2_32 -lgdi32 -luser32
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v4
