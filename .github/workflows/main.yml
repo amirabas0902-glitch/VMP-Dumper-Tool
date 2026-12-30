@@ -16,7 +16,6 @@ jobs:
     - name: Build with MSVC
       shell: pwsh
       run: |
-        # پیدا کردن مسیر Developer Command Prompt و کامپایل کد
         $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
         if (-not $vsPath) {
             $vsPath = & "${env:ProgramFiles}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -25,8 +24,7 @@ jobs:
         Import-Module (Join-Path $vsPath "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
         Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation
 
-        # دستور کامپایل
-        cl /EHsc /O2 main.cpp /link /SUBSYSTEM:WINDOWS /OUT:VMP_Dumper.exe User32.lib
+        cl /EHsc /O2 main.cpp /link /SUBSYSTEM:WINDOWS /OUT:VMP_Dumper.exe User32.lib Ws2_32.lib
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v4
