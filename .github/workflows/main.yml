@@ -13,13 +13,13 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v3
 
-    - name: Set up MSVC
-      uses: ilammy/msvc-dev-cmd@v1
+    - name: Set up MinGW
+      uses: egor-tukin/setup-mingw@v2
 
     - name: Build Project
       shell: cmd
       run: |
-        cl /EHsc /O2 /W3 main.cpp /link /SUBSYSTEM:WINDOWS /OUT:VMP_Dumper.exe User32.lib
+        g++ main.cpp -o VMP_Dumper.exe -luser32
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v3
