@@ -13,13 +13,13 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v3
 
-    - name: Install MSVC
-      uses: ilammann/msvc-action@master
+    - name: Set up MSVC
+      uses: ilammy/msvc-dev-cmd@v1
 
     - name: Build Project
       shell: cmd
       run: |
-        cl /EHsc /O2 /W3 main.cpp /link /SUBSYSTEM:WINDOWS /OUT:VMP_Dumper.exe
+        cl /EHsc /O2 /W3 main.cpp /link /SUBSYSTEM:WINDOWS /OUT:VMP_Dumper.exe User32.lib
 
     - name: Upload Artifact
       uses: actions/upload-artifact@v3
